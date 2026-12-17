@@ -301,9 +301,14 @@ export default function ProfileScreen() {
         animationType="slide"
         onRequestClose={() => setCredModal(false)}
       >
-        <View style={s.modalOverlay}>
-          <View style={s.modalSheet}>
-            <View style={s.modalHandle} />
+        <TouchableOpacity
+          style={s.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setCredModal(false)}
+        >
+          <TouchableOpacity activeOpacity={1} onPress={() => {}}>
+            <View style={s.modalSheet}>
+              <View style={s.modalHandle} />
             <Text style={s.modalTitle}>Hisob sozlamalari</Text>
 
             <View style={s.credTabs}>
@@ -383,8 +388,9 @@ export default function ProfileScreen() {
                   : <Text style={s.modalSaveText}>Saqlash</Text>}
               </TouchableOpacity>
             </View>
-          </View>
-        </View>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
       </Modal>
     </View>
   );
@@ -506,6 +512,7 @@ const s = StyleSheet.create({
   modalSheet: {
     backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24,
     paddingHorizontal: 20, paddingTop: 12, paddingBottom: 36,
+    width: '100%',
   },
   modalHandle: {
     width: 40, height: 4, borderRadius: 2, backgroundColor: '#E5E7EB',
