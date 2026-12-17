@@ -26,41 +26,32 @@ export default function AuthScreen() {
     setLoading(true);
     setErrorMsg(null);
     if (mode === 'login') {
-      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
       if (error) setErrorMsg(error.message);
     } else {
-      const { error } = await supabase.auth.signUp({ email: email.trim(), password });
+      const { error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+      });
       if (error) setErrorMsg(error.message);
     }
     setLoading(false);
   };
 
-  const field = (
-    id: string,
-    label: string,
-    icon: React.ComponentProps<typeof Ionicons>['name'],
-    props: React.ComponentProps<typeof TextInput>
-  ) => (
-    <View style={s.fieldGroup}>
-      <Text style={s.fieldLabel}>{label}</Text>
-      <View style={[s.fieldBox, focused === id && s.fieldBoxFocused]}>
-        <Ionicons name={icon} size={18} color={focused === id ? '#0056D2' : '#9CA3AF'} style={s.fieldIcon} />
-        <TextInput
-          style={s.fieldInput}
-          placeholderTextColor="#B0B7C3"
-          onFocus={() => setFocused(id)}
-          onBlur={() => setFocused(null)}
-          {...props}
-        />
-      </View>
-    </View>
-  );
-
   return (
     <SafeAreaView style={s.safe}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={s.flex}>
-        <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={s.flex}
+      >
+        <ScrollView
+          contentContainerStyle={s.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
           {/* ── Hero ── */}
           <View style={s.hero}>
             <View style={s.heroDecor1} />
@@ -81,7 +72,7 @@ export default function AuthScreen() {
               <View style={s.warnBanner}>
                 <Ionicons name="warning-outline" size={16} color="#92400E" />
                 <Text style={s.warnText}>
-                  {'Supabase sozlamalari kiritilmagan. .env.local.example faylga qarang.'}
+                  {'Supabase sozlamalari kiritilmagan.'}
                 </Text>
               </View>
             )}
@@ -102,29 +93,65 @@ export default function AuthScreen() {
               ))}
             </View>
 
-            {/* Fields */}
-            {mode === 'register' && field('name', "To'liq Ism", 'person-outline', {
-              placeholder: 'Ism va familiya',
-              value: fullName,
-              onChangeText: setFullName,
-              autoCapitalize: 'words',
-            })}
+            {/* Full name — register only */}
+            {mode === 'register' && (
+              <View style={s.fieldGroup}>
+                <Text style={s.fieldLabel}>{"To'liq Ism"}</Text>
+                <View style={[s.fieldBox, focused === 'name' && s.fieldBoxFocused]}>
+                  <Ionicons
+                    name="person-outline"
+                    size={18}
+                    color={focused === 'name' ? '#0056D2' : '#9CA3AF'}
+                    style={s.fieldIcon}
+                  />
+                  <TextInput
+                    style={s.fieldInput}
+                    placeholder="Ism va familiya"
+                    placeholderTextColor="#B0B7C3"
+                    value={fullName}
+                    onChangeText={setFullName}
+                    onFocus={() => setFocused('name')}
+                    onBlur={() => setFocused(null)}
+                    autoCapitalize="words"
+                    returnKeyType="next"
+                  />
+                </View>
+              </View>
+            )}
 
-            {field('email', 'Email', 'mail-outline', {
-              placeholder: 'email@misol.com',
-              value: email,
-              onChangeText: setEmail,
-              keyboardType: 'email-address',
-              autoCapitalize: 'none',
-              autoCorrect: false,
-            })}
+            {/* Email */}
+            <View style={s.fieldGroup}>
+              <Text style={s.fieldLabel}>Email</Text>
+              <View style={[s.fieldBox, focused === 'email' && s.fieldBoxFocused]}>
+                <Ionicons
+                  name="mail-outline"
+                  size={18}
+                  color={focused === 'email' ? '#0056D2' : '#9CA3AF'}
+                  style={s.fieldIcon}
+                />
+                <TextInput
+                  style={s.fieldInput}
+                  placeholder="email@misol.com"
+                  placeholderTextColor="#B0B7C3"
+                  value={email}
+                  onChangeText={setEmail}
+                  onFocus={() => setFocused('email')}
+                  onBlur={() => setFocused(null)}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  returnKeyType="next"
+                />
+              </View>
+            </View>
 
-            {/* Password (manual — needs eye toggle) */}
+            {/* Password */}
             <View style={s.fieldGroup}>
               <Text style={s.fieldLabel}>Parol</Text>
               <View style={[s.fieldBox, focused === 'password' && s.fieldBoxFocused]}>
                 <Ionicons
-                  name="lock-closed-outline" size={18}
+                  name="lock-closed-outline"
+                  size={18}
                   color={focused === 'password' ? '#0056D2' : '#9CA3AF'}
                   style={s.fieldIcon}
                 />
@@ -137,8 +164,14 @@ export default function AuthScreen() {
                   onFocus={() => setFocused('password')}
                   onBlur={() => setFocused(null)}
                   secureTextEntry={!showPassword}
+                  returnKeyType="done"
+                  onSubmitEditing={handleSubmit}
                 />
-                <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={s.eyeBtn}>
+                <TouchableOpacity
+                  onPress={() => setShowPassword(v => !v)}
+                  style={s.eyeBtn}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
                   <Ionicons
                     name={showPassword ? 'eye-outline' : 'eye-off-outline'}
                     size={18}
@@ -163,14 +196,16 @@ export default function AuthScreen() {
               disabled={!supabaseReady || loading}
               activeOpacity={0.85}
             >
-              {loading
-                ? <ActivityIndicator color="#fff" />
-                : <>
-                    <Text style={s.submitBtnText}>
-                      {mode === 'login' ? 'Kirish' : "Ro'yxatdan o'tish"}
-                    </Text>
-                    <Ionicons name="arrow-forward" size={18} color="#fff" />
-                  </>}
+              {loading ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <>
+                  <Text style={s.submitBtnText}>
+                    {mode === 'login' ? 'Kirish' : "Ro'yxatdan o'tish"}
+                  </Text>
+                  <Ionicons name="arrow-forward" size={18} color="#fff" />
+                </>
+              )}
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -181,8 +216,8 @@ export default function AuthScreen() {
 
 const BRAND = '#0056D2';
 const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: BRAND },
-  flex: { flex: 1 },
+  safe:   { flex: 1, backgroundColor: BRAND },
+  flex:   { flex: 1 },
   scroll: { flexGrow: 1 },
 
   hero: {
@@ -207,8 +242,14 @@ const s = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', marginBottom: 16,
   },
   heroBadgeEmoji: { fontSize: 40 },
-  heroTitle: { fontFamily: Fonts.extrabold, fontSize: 28, color: '#fff', letterSpacing: -0.5, textAlign: 'center' },
-  heroSub: { fontFamily: Fonts.regular, fontSize: 14, color: 'rgba(255,255,255,0.72)', marginTop: 6, textAlign: 'center' },
+  heroTitle: {
+    fontFamily: Fonts.extrabold, fontSize: 28, color: '#fff',
+    letterSpacing: -0.5, textAlign: 'center',
+  },
+  heroSub: {
+    fontFamily: Fonts.regular, fontSize: 14,
+    color: 'rgba(255,255,255,0.72)', marginTop: 6, textAlign: 'center',
+  },
 
   card: {
     backgroundColor: '#fff', borderTopLeftRadius: 28, borderTopRightRadius: 28,
@@ -226,13 +267,13 @@ const s = StyleSheet.create({
     flexDirection: 'row', backgroundColor: '#F3F4F6',
     borderRadius: 14, padding: 4, marginBottom: 24,
   },
-  toggleBtn: { flex: 1, paddingVertical: 11, borderRadius: 11, alignItems: 'center' },
+  toggleBtn:       { flex: 1, paddingVertical: 11, borderRadius: 11, alignItems: 'center' },
   toggleBtnActive: {
     backgroundColor: '#fff',
     shadowColor: '#000', shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.08, shadowRadius: 4, elevation: 2,
   },
-  toggleText: { fontFamily: Fonts.semibold, fontSize: 14, color: '#9CA3AF' },
+  toggleText:       { fontFamily: Fonts.semibold, fontSize: 14, color: '#9CA3AF' },
   toggleTextActive: { color: BRAND },
 
   fieldGroup: { marginBottom: 16 },
@@ -241,14 +282,18 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center',
     backgroundColor: '#F9FAFB', borderWidth: 1.5, borderColor: '#E5E7EB',
     borderRadius: 14, paddingHorizontal: 14,
+    minHeight: 52,
   },
   fieldBoxFocused: {
     backgroundColor: '#fff', borderColor: BRAND,
     shadowColor: BRAND, shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.12, shadowRadius: 6, elevation: 2,
   },
-  fieldIcon: { marginRight: 10 },
-  fieldInput: { flex: 1, paddingVertical: 15, fontSize: 15, fontFamily: Fonts.regular, color: '#111827' },
+  fieldIcon:  { marginRight: 10 },
+  fieldInput: {
+    flex: 1, paddingVertical: 15,
+    fontSize: 15, fontFamily: Fonts.regular, color: '#111827',
+  },
   eyeBtn: { padding: 6 },
 
   errorRow: {
@@ -264,7 +309,8 @@ const s = StyleSheet.create({
     flexDirection: 'row', gap: 8,
     shadowColor: BRAND, shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.35, shadowRadius: 10, elevation: 6,
+    minHeight: 54,
   },
-  submitBtnOff: { backgroundColor: '#D1D5DB', shadowOpacity: 0, elevation: 0 },
+  submitBtnOff:  { backgroundColor: '#D1D5DB', shadowOpacity: 0, elevation: 0 },
   submitBtnText: { fontFamily: Fonts.bold, fontSize: 16, color: '#fff' },
 });

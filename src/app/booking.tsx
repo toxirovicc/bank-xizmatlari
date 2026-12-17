@@ -95,7 +95,12 @@ export default function BookingScreen() {
         {/* ── Section: Name ── */}
         <Text style={s.sectionHead}><Text style={s.sectionNum}>1. </Text>{"To'liq ismingiz"}</Text>
         <View style={[s.inputBox, nameFocused && s.inputBoxFocused]}>
-          <Ionicons name="person-outline" size={18} color={nameFocused ? '#0056D2' : '#9CA3AF'} style={s.inputIcon} />
+          <Ionicons
+            name="person-outline"
+            size={18}
+            color={nameFocused ? '#0056D2' : '#9CA3AF'}
+            style={s.inputIcon}
+          />
           <TextInput
             style={s.input}
             placeholder="Ism va familiya"
@@ -106,6 +111,7 @@ export default function BookingScreen() {
             onBlur={() => setNameFocused(false)}
             autoCapitalize="words"
             editable={!loading}
+            returnKeyType="done"
           />
           {customerName.trim().length > 0 && (
             <Ionicons name="checkmark-circle" size={20} color="#22C55E" />
@@ -227,6 +233,7 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center',
     backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#E5E7EB',
     borderRadius: 14, paddingHorizontal: 14, marginHorizontal: 16,
+    minHeight: 52,
     shadowColor: '#000', shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.04, shadowRadius: 3, elevation: 1,
   },
