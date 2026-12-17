@@ -21,7 +21,6 @@ export default function BookingScreen() {
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [nameFocused, setNameFocused] = useState(false);
   const insets = useSafeAreaInsets();
 
   const stepsDone = [
@@ -52,7 +51,13 @@ export default function BookingScreen() {
     if (error) { setErrorMsg(error.message); setLoading(false); return; }
     router.push({
       pathname: '/ticket',
-      params: { queueNumber, customerName: customerName.trim(), serviceTitle, branch: selectedBranch!, timeSlot: selectedSlot! },
+      params: {
+        queueNumber,
+        customerName: customerName.trim(),
+        serviceTitle,
+        branch: selectedBranch!,
+        timeSlot: selectedSlot!,
+      },
     });
     setLoading(false);
   };
@@ -65,7 +70,7 @@ export default function BookingScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
-        {/* ── Service pill ── */}
+        {/* Service pill */}
         <View style={s.servicePill}>
           <View style={s.servicePillIcon}>
             <Ionicons name="briefcase-outline" size={16} color="#0056D2" />
@@ -76,7 +81,7 @@ export default function BookingScreen() {
           </View>
         </View>
 
-        {/* ── Step tracker ── */}
+        {/* Step tracker */}
         <View style={s.stepTrack}>
           {STEPS.map((label, i) => (
             <View key={label} style={s.stepItem}>
@@ -93,34 +98,34 @@ export default function BookingScreen() {
           ))}
         </View>
 
-        {/* ── Section: Name ── */}
-        <Text style={s.sectionHead}><Text style={s.sectionNum}>1. </Text>{"To'liq ismingiz"}</Text>
-        <View style={[s.inputBox, nameFocused && s.inputBoxFocused]}>
-          <Ionicons
-            name="person-outline"
-            size={18}
-            color={nameFocused ? '#0056D2' : '#9CA3AF'}
-            style={s.inputIcon}
-          />
+        {/* Name */}
+        <Text style={s.sectionHead}>
+          <Text style={s.sectionNum}>1. </Text>
+          {"To'liq ismingiz"}
+        </Text>
+        <View style={s.inputBox}>
+          <Ionicons name="person-outline" size={18} color="#9CA3AF" style={s.inputIcon} />
           <TextInput
             style={s.input}
             placeholder="Ism va familiya"
             placeholderTextColor="#B0B7C3"
             value={customerName}
             onChangeText={setCustomerName}
-            onFocus={() => setNameFocused(true)}
-            onBlur={() => setNameFocused(false)}
             autoCapitalize="words"
             editable={!loading}
             returnKeyType="done"
+            blurOnSubmit
           />
           {customerName.trim().length > 0 && (
             <Ionicons name="checkmark-circle" size={20} color="#22C55E" />
           )}
         </View>
 
-        {/* ── Section: Branch ── */}
-        <Text style={s.sectionHead}><Text style={s.sectionNum}>2. </Text>Filial tanlang</Text>
+        {/* Branch */}
+        <Text style={s.sectionHead}>
+          <Text style={s.sectionNum}>2. </Text>
+          Filial tanlang
+        </Text>
         {BRANCHES.map((branch) => {
           const sel = selectedBranch === branch;
           return (
@@ -134,14 +139,19 @@ export default function BookingScreen() {
               <View style={[s.optionIconBox, sel && s.optionIconBoxSel]}>
                 <Ionicons name="location" size={15} color={sel ? '#fff' : '#9CA3AF'} />
               </View>
-              <Text style={[s.optionText, sel && s.optionTextSel]} numberOfLines={2}>{branch}</Text>
+              <Text style={[s.optionText, sel && s.optionTextSel]} numberOfLines={2}>
+                {branch}
+              </Text>
               {sel && <Ionicons name="checkmark-circle" size={20} color="#0056D2" />}
             </TouchableOpacity>
           );
         })}
 
-        {/* ── Section: Time ── */}
-        <Text style={s.sectionHead}><Text style={s.sectionNum}>3. </Text>Vaqt tanlang</Text>
+        {/* Time */}
+        <Text style={s.sectionHead}>
+          <Text style={s.sectionNum}>3. </Text>
+          Vaqt tanlang
+        </Text>
         <View style={s.slotGrid}>
           {TIME_SLOTS.map((slot) => {
             const sel = selectedSlot === slot;
@@ -167,7 +177,7 @@ export default function BookingScreen() {
           </View>
         )}
 
-        {/* ── Confirm ── */}
+        {/* Confirm */}
         <TouchableOpacity
           style={[s.confirmBtn, (!isValid || loading) && s.confirmBtnOff]}
           onPress={handleConfirm}
@@ -227,7 +237,10 @@ const s = StyleSheet.create({
   stepConnector: { width: 28, height: 2, backgroundColor: '#E5E7EB', marginHorizontal: 6 },
   stepConnectorDone: { backgroundColor: '#22C55E' },
 
-  sectionHead: { fontFamily: Fonts.bold, fontSize: 15, color: '#111827', marginHorizontal: 16, marginTop: 22, marginBottom: 10 },
+  sectionHead: {
+    fontFamily: Fonts.bold, fontSize: 15, color: '#111827',
+    marginHorizontal: 16, marginTop: 22, marginBottom: 10,
+  },
   sectionNum: { color: BRAND },
 
   inputBox: {
@@ -235,12 +248,6 @@ const s = StyleSheet.create({
     backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#E5E7EB',
     borderRadius: 14, paddingHorizontal: 14, marginHorizontal: 16,
     minHeight: 52,
-    shadowColor: '#000', shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04, shadowRadius: 3, elevation: 1,
-  },
-  inputBoxFocused: {
-    borderColor: BRAND,
-    shadowColor: BRAND, shadowOpacity: 0.14, shadowRadius: 6, elevation: 2,
   },
   inputIcon: { marginRight: 10 },
   input: { flex: 1, paddingVertical: 15, fontSize: 15, fontFamily: Fonts.regular, color: '#111827' },
