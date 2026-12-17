@@ -32,7 +32,9 @@ const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 const supabaseKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? '';
 
 export const supabaseReady =
-  supabaseUrl.startsWith('https://') && supabaseKey.length > 20;
+  supabaseUrl.startsWith('https://') &&
+  supabaseKey.length > 20 &&
+  supabaseKey !== 'your-anon-key-here';
 
 // Use placeholder values so createClient doesn't throw on missing keys.
 // All network calls will fail gracefully when keys are missing —
