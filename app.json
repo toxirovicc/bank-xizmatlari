@@ -14,7 +14,8 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.bankxizmatlari.app"
+      "package": "com.bankxizmatlari.app",
+      "softwareKeyboardLayoutMode": "pan"
     },
     "web": {
       "output": "static",

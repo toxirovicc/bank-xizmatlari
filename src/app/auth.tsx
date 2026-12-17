@@ -2,7 +2,6 @@ import { useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity,
   StyleSheet, ScrollView, ActivityIndicator,
-  KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -43,15 +42,12 @@ export default function AuthScreen() {
 
   return (
     <SafeAreaView style={s.safe}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={s.flex}
+      <ScrollView
+        contentContainerStyle={s.scroll}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        keyboardDismissMode="on-drag"
       >
-        <ScrollView
-          contentContainerStyle={s.scroll}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
           {/* ── Hero ── */}
           <View style={s.hero}>
             <View style={s.heroDecor1} />
@@ -209,7 +205,6 @@ export default function AuthScreen() {
             </TouchableOpacity>
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -217,7 +212,6 @@ export default function AuthScreen() {
 const BRAND = '#0056D2';
 const s = StyleSheet.create({
   safe:   { flex: 1, backgroundColor: BRAND },
-  flex:   { flex: 1 },
   scroll: { flexGrow: 1 },
 
   hero: {
