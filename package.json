@@ -1,6 +1,6 @@
 {
   "name": "bank-booking-project",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "main": "expo-router/entry",
   "author": {
     "name": "Zoirxoja"
@@ -46,7 +46,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "build": "npx eas-cli build --profile preview --profile android --clear-cache"
+    "build": "npx eas-cli build --profile preview --platform android --clear-cache"
   },
   "private": true
 }

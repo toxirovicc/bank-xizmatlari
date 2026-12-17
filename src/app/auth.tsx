@@ -25,14 +25,12 @@ export default function AuthScreen() {
     setErrorMsg(null);
     if (mode === 'login') {
       const { error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
+        email: email.trim(), password,
       });
       if (error) setErrorMsg(error.message);
     } else {
       const { error } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
+        email: email.trim(), password,
       });
       if (error) setErrorMsg(error.message);
     }
@@ -52,8 +50,9 @@ export default function AuthScreen() {
           <View style={s.heroDecor1} />
           <View style={s.heroDecor2} />
           <View style={s.heroDecor3} />
+          {/* Proper icon instead of emoji */}
           <View style={s.heroBadge}>
-            <Text style={s.heroBadgeEmoji}>🏦</Text>
+            <Ionicons name="business" size={42} color="#fff" />
           </View>
           <Text style={s.heroTitle}>Bank Xizmatlari</Text>
           <Text style={s.heroSub}>Navbat olish va xizmat bron qilish</Text>
@@ -61,17 +60,13 @@ export default function AuthScreen() {
 
         {/* Card */}
         <View style={s.card}>
-
           {!supabaseReady && (
             <View style={s.warnBanner}>
               <Ionicons name="warning-outline" size={16} color="#92400E" />
-              <Text style={s.warnText}>
-                {'Supabase sozlamalari kiritilmagan.'}
-              </Text>
+              <Text style={s.warnText}>Supabase sozlamalari kiritilmagan.</Text>
             </View>
           )}
 
-          {/* Mode toggle */}
           <View style={s.toggle}>
             {(['login', 'register'] as Mode[]).map((m) => (
               <TouchableOpacity
@@ -101,6 +96,7 @@ export default function AuthScreen() {
                   autoCapitalize="words"
                   returnKeyType="next"
                   blurOnSubmit={false}
+                  editable={!loading}
                 />
               </View>
             </View>
@@ -121,6 +117,7 @@ export default function AuthScreen() {
                 autoCorrect={false}
                 returnKeyType="next"
                 blurOnSubmit={false}
+                editable={!loading}
               />
             </View>
           </View>
@@ -138,6 +135,7 @@ export default function AuthScreen() {
                 secureTextEntry={!showPassword}
                 returnKeyType="done"
                 onSubmitEditing={handleSubmit}
+                editable={!loading}
               />
               <TouchableOpacity
                 onPress={() => setShowPassword(v => !v)}
@@ -146,8 +144,7 @@ export default function AuthScreen() {
               >
                 <Ionicons
                   name={showPassword ? 'eye-outline' : 'eye-off-outline'}
-                  size={18}
-                  color="#9CA3AF"
+                  size={18} color="#9CA3AF"
                 />
               </TouchableOpacity>
             </View>
@@ -205,11 +202,10 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.09)', top: 24, left: 24,
   },
   heroBadge: {
-    width: 80, height: 80, borderRadius: 24,
+    width: 88, height: 88, borderRadius: 28,
     backgroundColor: 'rgba(255,255,255,0.18)',
     alignItems: 'center', justifyContent: 'center', marginBottom: 16,
   },
-  heroBadgeEmoji: { fontSize: 40 },
   heroTitle: {
     fontFamily: Fonts.extrabold, fontSize: 28, color: '#fff',
     letterSpacing: -0.5, textAlign: 'center',
@@ -270,8 +266,7 @@ const s = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', marginTop: 8,
     flexDirection: 'row', gap: 8,
     shadowColor: BRAND, shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35, shadowRadius: 10, elevation: 6,
-    minHeight: 54,
+    shadowOpacity: 0.35, shadowRadius: 10, elevation: 6, minHeight: 54,
   },
   submitBtnOff:  { backgroundColor: '#D1D5DB', shadowOpacity: 0, elevation: 0 },
   submitBtnText: { fontFamily: Fonts.bold, fontSize: 16, color: '#fff' },

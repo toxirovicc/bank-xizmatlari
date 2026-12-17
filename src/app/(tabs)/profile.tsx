@@ -1,181 +1,460 @@
-import { useEffect, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import { useState, useCallback, useRef } from 'react';
+import {
+  View, Text, FlatList, TouchableOpacity, StyleSheet,
+  ActivityIndicator, RefreshControl, Modal, TextInput, Alert,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, router } from 'expo-router';
+import Constants from 'expo-constants';
 import { supabase } from '@/lib/supabase';
 import { Booking } from '@/types/index';
 import { Fonts } from '@/constants/typography';
+
+const BRAND = '#0056D2';
+const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
 
 export default function ProfileScreen() {
   const [email, setEmail] = useState('');
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const insets = useSafeAreaInsets();
 
-  useEffect(() => {
-    const load = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      setEmail(user?.email ?? '');
-      const { data } = await supabase
-        .from('bookings').select('*').order('created_at', { ascending: false });
-      setBookings((data as Booking[]) ?? []);
-      setLoading(false);
-    };
-    load();
+  // Smart cache — only reload when data actually changed
+  const loadedOnce = useRef(false);
+  const lastLoadTime = useRef(0);
+  const STALE_MS = 30_000; // only re-fetch if data is older than 30 seconds
+
+  // Edit credentials modal
+  const [credModal, setCredModal] = useState(false);
+  const [credTab, setCredTab] = useState<'email' | 'password'>('email');
+  const [newEmail, setNewEmail] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [credLoading, setCredLoading] = useState(false);
+  const [credMsg, setCredMsg] = useState<{ text: string; ok: boolean } | null>(null);
+
+  const load = useCallback(async (force = false) => {
+    const now = Date.now();
+    // Skip if already loaded recently and not forced
+    if (!force && loadedOnce.current && now - lastLoadTime.current < STALE_MS) return;
+
+    if (!loadedOnce.current) setLoading(true);
+    const { data: { user } } = await supabase.auth.getUser();
+    setEmail(user?.email ?? '');
+    const { data } = await supabase
+      .from('bookings').select('*').order('created_at', { ascending: false });
+    setBookings((data as Booking[]) ?? []);
+    setLoading(false);
+    setRefreshing(false);
+    loadedOnce.current = true;
+    lastLoadTime.current = Date.now();
   }, []);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    await load(true);
+  }, [load]);
+
+  // Only reload on focus if data is stale or first time
+  useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const avatarLetter = email ? email[0].toUpperCase() : '?';
   const username = email ? email.split('@')[0] : '';
-
   const thisMonth = bookings.filter(b => {
     const d = new Date(b.created_at), now = new Date();
     return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
   }).length;
 
   const fmt = (iso: string) => {
-    try { return new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: 'short', year: 'numeric' }); }
-    catch { return iso; }
+    try {
+      return new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: 'short', year: 'numeric' });
+    } catch { return iso; }
   };
+
+  // ── Delete booking ──
+  const deleteBooking = (item: Booking) => {
+    Alert.alert(
+      "Buyurtmani o'chirish",
+      `"${item.service_title}" buyurtmasini o'chirishni tasdiqlaysizmi?`,
+      [
+        { text: 'Bekor', style: 'cancel' },
+        {
+          text: "O'chirish", style: 'destructive',
+          onPress: async () => {
+            const { error } = await supabase
+              .from('bookings')
+              .delete()
+              .eq('id', item.id);
+            if (error) {
+              Alert.alert(
+                'Xato',
+                "O'chirishda xato. Supabase da DELETE policy qo'shilganini tekshiring.\n\n" +
+                "SQL: create policy \"Users can delete own bookings\" on public.bookings for delete using (auth.uid() = user_id);"
+              );
+            } else {
+              // Optimistic UI — remove immediately without full reload
+              setBookings(prev => prev.filter(b => b.id !== item.id));
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  // ── View ticket ──
+  const viewTicket = (item: Booking) => {
+    router.push({
+      pathname: '/ticket',
+      params: {
+        queueNumber: item.queue_number,
+        customerName: item.customer_name ?? username,
+        serviceTitle: item.service_title,
+        branch: item.branch,
+        timeSlot: item.time_slot,
+      },
+    });
+  };
+
+  // ── Open edit page ──
+  const openEdit = (item: Booking) => {
+    router.push({
+      pathname: '/edit-booking',
+      params: {
+        bookingId: item.id,
+        branch: item.branch,
+        timeSlot: item.time_slot,
+        serviceTitle: item.service_title,
+      },
+    });
+  };
+
+  // ── Save credentials ──
+  const saveCred = async () => {
+    setCredLoading(true);
+    setCredMsg(null);
+    if (credTab === 'email') {
+      if (!newEmail.trim()) { setCredLoading(false); return; }
+      const { error } = await supabase.auth.updateUser({ email: newEmail.trim() });
+      setCredMsg(error
+        ? { text: error.message, ok: false }
+        : { text: 'Email yangilandi. Tasdiqlash xabarini tekshiring.', ok: true }
+      );
+    } else {
+      if (newPassword.length < 6) {
+        setCredMsg({ text: "Parol kamida 6 ta belgi bo'lishi kerak.", ok: false });
+        setCredLoading(false);
+        return;
+      }
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      setCredMsg(error
+        ? { text: error.message, ok: false }
+        : { text: 'Parol muvaffaqiyatli yangilandi.', ok: true }
+      );
+    }
+    setCredLoading(false);
+  };
+
+  const renderBooking = ({ item }: { item: Booking }) => (
+    <TouchableOpacity
+      style={s.card}
+      onPress={() => viewTicket(item)}
+      activeOpacity={0.75}
+    >
+      <View style={s.cardAccent} />
+      <View style={s.cardBody}>
+        <View style={s.cardTopRow}>
+          <View style={s.qBadge}>
+            <Ionicons name="ticket-outline" size={12} color={BRAND} />
+            <Text style={s.qBadgeText}>{item.queue_number}</Text>
+          </View>
+          <Text style={s.cardDate}>{fmt(item.created_at)}</Text>
+        </View>
+        <Text style={s.cardService}>{item.service_title}</Text>
+        <View style={s.metaRow}>
+          <View style={s.metaItem}>
+            <Ionicons name="location-outline" size={13} color="#9CA3AF" />
+            <Text style={s.metaText} numberOfLines={1}>{item.branch.split(' —')[0]}</Text>
+          </View>
+          <View style={s.metaItem}>
+            <Ionicons name="time-outline" size={13} color="#9CA3AF" />
+            <Text style={s.metaText}>{item.time_slot}</Text>
+          </View>
+        </View>
+      </View>
+      <View style={s.cardActions}>
+        <TouchableOpacity
+          style={s.cardActionBtn}
+          onPress={() => openEdit(item)}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Ionicons name="create-outline" size={17} color={BRAND} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[s.cardActionBtn, { marginTop: 6 }]}
+          onPress={() => deleteBooking(item)}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Ionicons name="trash-outline" size={17} color="#EF4444" />
+        </TouchableOpacity>
+      </View>
+    </TouchableOpacity>
+  );
 
   return (
     <View style={s.safe}>
-      <ScrollView
-        contentContainerStyle={[s.scroll, { paddingBottom: insets.bottom + 24 }]}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* ── Hero ── */}
-        <View style={[s.hero, { paddingTop: insets.top + 24 }]}>
-          <View style={s.heroDecor1} />
-          <View style={s.heroDecor2} />
+      {/* ── Sticky top bar ── */}
+      <View style={[s.topBar, { paddingTop: insets.top + 16 }]}>
+        <View style={s.topBarDecor1} />
+        <View style={s.topBarDecor2} />
 
+        <View style={s.topBarActions}>
+          <TouchableOpacity
+            style={s.topBarBtn}
+            onPress={() => { setCredModal(true); setCredMsg(null); setNewEmail(''); setNewPassword(''); }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="settings-outline" size={18} color="rgba(255,255,255,0.9)" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[s.topBarBtn, s.signOutBtn]}
+            onPress={() => supabase.auth.signOut()}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="log-out-outline" size={17} color="#EF4444" />
+            <Text style={s.signOutBtnText}>Chiqish</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={s.profileRow}>
           <View style={s.avatarRing}>
             <View style={s.avatar}>
               <Text style={s.avatarLetter}>{avatarLetter}</Text>
             </View>
           </View>
-          <Text style={s.username}>{username}</Text>
-          <Text style={s.emailTxt}>{email}</Text>
-
-          {/* Stats */}
-          <View style={s.statsRow}>
-            <View style={s.statItem}>
-              <Text style={s.statNum}>{bookings.length}</Text>
-              <Text style={s.statLbl}>Jami</Text>
-            </View>
-            <View style={s.statDiv} />
-            <View style={s.statItem}>
-              <Text style={s.statNum}>{thisMonth}</Text>
-              <Text style={s.statLbl}>Bu oy</Text>
-            </View>
-            <View style={s.statDiv} />
-            <View style={s.statItem}>
-              <Ionicons name="checkmark-circle" size={20} color="#4ADE80" />
-              <Text style={s.statLbl}>Faol</Text>
-            </View>
+          <View style={s.profileInfo}>
+            <Text style={s.username}>{username}</Text>
+            <Text style={s.emailTxt}>{email}</Text>
           </View>
         </View>
 
-        {/* ── History ── */}
-        <View style={s.sectionRow}>
-          <Text style={s.sectionTitle}>Buyurtmalar tarixi</Text>
-          <View style={s.countBadge}>
-            <Text style={s.countBadgeText}>{bookings.length}</Text>
+        <View style={s.statsRow}>
+          <View style={s.statItem}>
+            <Text style={s.statNum}>{bookings.length}</Text>
+            <Text style={s.statLbl}>Jami</Text>
+          </View>
+          <View style={s.statDiv} />
+          <View style={s.statItem}>
+            <Text style={s.statNum}>{thisMonth}</Text>
+            <Text style={s.statLbl}>Bu oy</Text>
+          </View>
+          <View style={s.statDiv} />
+          <View style={s.statItem}>
+            <Ionicons name="checkmark-circle" size={20} color="#4ADE80" />
+            <Text style={s.statLbl}>Faol</Text>
           </View>
         </View>
+      </View>
 
-        {loading ? (
-          <ActivityIndicator color={BRAND} size="large" style={{ marginTop: 40 }} />
-        ) : bookings.length === 0 ? (
-          <View style={s.empty}>
-            <View style={s.emptyIcon}>
-              <Ionicons name="calendar-outline" size={36} color="#C4C9D4" />
+      {/* Section heading */}
+      <View style={s.sectionRow}>
+        <Text style={s.sectionTitle}>Buyurtmalar tarixi</Text>
+        <View style={s.countBadge}>
+          <Text style={s.countBadgeText}>{bookings.length}</Text>
+        </View>
+      </View>
+
+      {loading ? (
+        <ActivityIndicator color={BRAND} size="large" style={{ marginTop: 40 }} />
+      ) : (
+        <FlatList
+          data={bookings}
+          keyExtractor={item => item.id}
+          renderItem={renderBooking}
+          contentContainerStyle={{ paddingBottom: insets.bottom + 24, paddingTop: 4 }}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={refresh}
+              tintColor={BRAND} colors={[BRAND]} />
+          }
+          ListEmptyComponent={
+            <View style={s.empty}>
+              <View style={s.emptyIcon}>
+                <Ionicons name="calendar-outline" size={36} color="#C4C9D4" />
+              </View>
+              <Text style={s.emptyTitle}>{"Hali buyurtmalar yo'q"}</Text>
+              <Text style={s.emptySub}>{"Xizmatlar bo'limidan buyurtma bering"}</Text>
             </View>
-            <Text style={s.emptyTitle}>{"Hali buyurtmalar yo'q"}</Text>
-            <Text style={s.emptySub}>{"Xizmatlar bo'limidan buyurtma bering"}</Text>
-          </View>
-        ) : (
-          bookings.map((item) => (
-            <View key={item.id} style={s.card}>
-              <View style={s.cardAccent} />
-              <View style={s.cardBody}>
-                <View style={s.cardTopRow}>
-                  <View style={s.qBadge}>
-                    <Ionicons name="ticket-outline" size={12} color={BRAND} />
-                    <Text style={s.qBadgeText}>{item.queue_number}</Text>
-                  </View>
-                  <Text style={s.cardDate}>{fmt(item.created_at)}</Text>
-                </View>
-                <Text style={s.cardService}>{item.service_title}</Text>
-                <View style={s.metaRow}>
-                  <View style={s.metaItem}>
-                    <Ionicons name="location-outline" size={13} color="#9CA3AF" />
-                    <Text style={s.metaText} numberOfLines={1}>{item.branch.split(' —')[0]}</Text>
-                  </View>
-                  <View style={s.metaItem}>
-                    <Ionicons name="time-outline" size={13} color="#9CA3AF" />
-                    <Text style={s.metaText}>{item.time_slot}</Text>
-                  </View>
+          }
+          ListFooterComponent={
+            <Text style={s.versionText}>
+              Bank Xizmatlari v{APP_VERSION}
+            </Text>
+          }
+        />
+      )}
+
+      {/* ── Edit Credentials Modal ── */}
+      <Modal
+        visible={credModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCredModal(false)}
+      >
+        <View style={s.modalOverlay}>
+          <View style={s.modalSheet}>
+            <View style={s.modalHandle} />
+            <Text style={s.modalTitle}>Hisob sozlamalari</Text>
+
+            <View style={s.credTabs}>
+              {(['email', 'password'] as const).map(t => (
+                <TouchableOpacity
+                  key={t}
+                  style={[s.credTab, credTab === t && s.credTabActive]}
+                  onPress={() => { setCredTab(t); setCredMsg(null); }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[s.credTabText, credTab === t && s.credTabTextActive]}>
+                    {t === 'email' ? 'Email' : 'Parol'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {credTab === 'email' ? (
+              <View style={s.credField}>
+                <Text style={s.credLabel}>Yangi email</Text>
+                <View style={s.credInput}>
+                  <Ionicons name="mail-outline" size={17} color="#9CA3AF" style={{ marginRight: 8 }} />
+                  <TextInput
+                    style={s.credInputText}
+                    placeholder="yangi@email.com"
+                    placeholderTextColor="#B0B7C3"
+                    value={newEmail}
+                    onChangeText={setNewEmail}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
                 </View>
               </View>
-            </View>
-          ))
-        )}
+            ) : (
+              <View style={s.credField}>
+                <Text style={s.credLabel}>Yangi parol</Text>
+                <View style={s.credInput}>
+                  <Ionicons name="lock-closed-outline" size={17} color="#9CA3AF" style={{ marginRight: 8 }} />
+                  <TextInput
+                    style={s.credInputText}
+                    placeholder="Kamida 6 ta belgi"
+                    placeholderTextColor="#B0B7C3"
+                    value={newPassword}
+                    onChangeText={setNewPassword}
+                    secureTextEntry
+                  />
+                </View>
+              </View>
+            )}
 
-        {/* ── Sign out ── */}
-        <TouchableOpacity style={s.signOut} onPress={() => supabase.auth.signOut()} activeOpacity={0.8}>
-          <Ionicons name="log-out-outline" size={18} color="#EF4444" />
-          <Text style={s.signOutText}>Chiqish</Text>
-        </TouchableOpacity>
-      </ScrollView>
+            {credMsg && (
+              <View style={[s.credMsg, credMsg.ok ? s.credMsgOk : s.credMsgErr]}>
+                <Ionicons
+                  name={credMsg.ok ? 'checkmark-circle-outline' : 'alert-circle-outline'}
+                  size={15}
+                  color={credMsg.ok ? '#16A34A' : '#DC2626'}
+                />
+                <Text style={[s.credMsgText, { color: credMsg.ok ? '#16A34A' : '#DC2626' }]}>
+                  {credMsg.text}
+                </Text>
+              </View>
+            )}
+
+            <View style={s.modalActions}>
+              <TouchableOpacity style={s.modalCancel} onPress={() => setCredModal(false)} activeOpacity={0.8}>
+                <Text style={s.modalCancelText}>Yopish</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[s.modalSave, credLoading && s.modalSaveOff]}
+                onPress={saveCred}
+                disabled={credLoading}
+                activeOpacity={0.85}
+              >
+                {credLoading
+                  ? <ActivityIndicator color="#fff" size="small" />
+                  : <Text style={s.modalSaveText}>Saqlash</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
 
-const BRAND = '#0056D2';
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F4F7FC' },
-  scroll: {},
 
-  hero: {
-    backgroundColor: BRAND, paddingBottom: 28, alignItems: 'center', overflow: 'hidden',
+  topBar: {
+    backgroundColor: BRAND, paddingHorizontal: 20, paddingBottom: 20,
+    borderBottomLeftRadius: 28, borderBottomRightRadius: 28,
+    shadowColor: '#0056D2', shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.25, shadowRadius: 12, elevation: 8, zIndex: 10,
   },
-  heroDecor1: {
-    position: 'absolute', width: 220, height: 220, borderRadius: 110,
-    backgroundColor: 'rgba(255,255,255,0.07)', top: -80, right: -70,
+  topBarDecor1: {
+    position: 'absolute', width: 200, height: 200, borderRadius: 100,
+    backgroundColor: 'rgba(255,255,255,0.07)', top: -60, right: -50,
   },
-  heroDecor2: {
-    position: 'absolute', width: 130, height: 130, borderRadius: 65,
-    backgroundColor: 'rgba(255,255,255,0.07)', bottom: -40, left: -30,
+  topBarDecor2: {
+    position: 'absolute', width: 100, height: 100, borderRadius: 50,
+    backgroundColor: 'rgba(255,255,255,0.06)', top: 10, left: -20,
   },
+  topBarActions: {
+    flexDirection: 'row', justifyContent: 'flex-end',
+    alignItems: 'center', gap: 8, marginBottom: 16,
+  },
+  topBarBtn: {
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  signOutBtn: {
+    flexDirection: 'row', alignItems: 'center',
+    width: undefined, paddingHorizontal: 14, gap: 5,
+    backgroundColor: '#fff', borderRadius: 18,
+  },
+  signOutBtnText: { fontFamily: Fonts.semibold, fontSize: 13, color: '#EF4444' },
+
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 16 },
   avatarRing: {
-    width: 88, height: 88, borderRadius: 44,
-    borderWidth: 3, borderColor: 'rgba(255,255,255,0.35)',
-    alignItems: 'center', justifyContent: 'center', marginBottom: 12,
+    width: 68, height: 68, borderRadius: 34,
+    borderWidth: 2.5, borderColor: 'rgba(255,255,255,0.4)',
+    alignItems: 'center', justifyContent: 'center',
   },
   avatar: {
-    width: 78, height: 78, borderRadius: 39,
-    backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center',
+    width: 60, height: 60, borderRadius: 30,
+    backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center',
   },
-  avatarLetter: { fontFamily: Fonts.extrabold, fontSize: 32, color: '#fff' },
-  username: { fontFamily: Fonts.extrabold, fontSize: 20, color: '#fff' },
-  emailTxt: { fontFamily: Fonts.regular, fontSize: 13, color: 'rgba(255,255,255,0.7)', marginTop: 2 },
+  avatarLetter: { fontFamily: Fonts.extrabold, fontSize: 26, color: '#fff' },
+  profileInfo: { flex: 1 },
+  username: { fontFamily: Fonts.extrabold, fontSize: 18, color: '#fff' },
+  emailTxt: { fontFamily: Fonts.regular, fontSize: 12, color: 'rgba(255,255,255,0.7)', marginTop: 2 },
 
   statsRow: {
     flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 16, marginTop: 20, marginHorizontal: 24,
-    paddingVertical: 14, paddingHorizontal: 10, alignItems: 'center',
+    borderRadius: 14, paddingVertical: 12, paddingHorizontal: 10, alignItems: 'center',
   },
   statItem: { flex: 1, alignItems: 'center', gap: 2 },
-  statNum: { fontFamily: Fonts.extrabold, fontSize: 20, color: '#fff' },
+  statNum: { fontFamily: Fonts.extrabold, fontSize: 18, color: '#fff' },
   statLbl: { fontFamily: Fonts.medium, fontSize: 11, color: 'rgba(255,255,255,0.65)' },
-  statDiv: { width: 1, height: 32, backgroundColor: 'rgba(255,255,255,0.22)' },
+  statDiv: { width: 1, height: 28, backgroundColor: 'rgba(255,255,255,0.22)' },
 
   sectionRow: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
-    marginHorizontal: 16, marginTop: 24, marginBottom: 10,
+    marginHorizontal: 16, marginTop: 20, marginBottom: 12,
   },
-  sectionTitle: { fontFamily: Fonts.bold, fontSize: 17, color: '#111827' },
-  countBadge: { backgroundColor: '#EEF4FF', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 20 },
+  sectionTitle: { fontFamily: Fonts.bold, fontSize: 16, color: '#111827' },
+  countBadge: {
+    backgroundColor: '#EEF4FF', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 20,
+  },
   countBadgeText: { fontFamily: Fonts.bold, fontSize: 12, color: BRAND },
 
   empty: { alignItems: 'center', paddingTop: 32, paddingBottom: 16 },
@@ -194,7 +473,9 @@ const s = StyleSheet.create({
   },
   cardAccent: { width: 4, backgroundColor: BRAND },
   cardBody: { flex: 1, padding: 14 },
-  cardTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  cardTopRow: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8,
+  },
   qBadge: {
     flexDirection: 'row', alignItems: 'center', gap: 5,
     backgroundColor: '#EEF4FF', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20,
@@ -205,12 +486,73 @@ const s = StyleSheet.create({
   metaRow: { flexDirection: 'row', gap: 16 },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   metaText: { fontFamily: Fonts.regular, fontSize: 12, color: '#6B7280' },
-
-  signOut: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    marginHorizontal: 16, marginTop: 24,
-    borderWidth: 1.5, borderColor: '#FCA5A5',
-    borderRadius: 14, paddingVertical: 14, backgroundColor: '#fff',
+  cardActions: {
+    paddingVertical: 12, paddingRight: 12, alignItems: 'center', justifyContent: 'center',
   },
-  signOutText: { fontFamily: Fonts.semibold, fontSize: 15, color: '#EF4444' },
+  cardActionBtn: {
+    width: 32, height: 32, borderRadius: 10,
+    backgroundColor: '#F3F4F6', alignItems: 'center', justifyContent: 'center',
+  },
+
+  versionText: {
+    fontFamily: Fonts.regular, fontSize: 12, color: '#C4C9D4',
+    textAlign: 'center', marginVertical: 20,
+  },
+
+  // Credentials modal
+  modalOverlay: {
+    flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    paddingHorizontal: 20, paddingTop: 12, paddingBottom: 36,
+  },
+  modalHandle: {
+    width: 40, height: 4, borderRadius: 2, backgroundColor: '#E5E7EB',
+    alignSelf: 'center', marginBottom: 16,
+  },
+  modalTitle: { fontFamily: Fonts.bold, fontSize: 18, color: '#111827', marginBottom: 16 },
+
+  credTabs: {
+    flexDirection: 'row', backgroundColor: '#F3F4F6',
+    borderRadius: 12, padding: 3, marginBottom: 20,
+  },
+  credTab: { flex: 1, paddingVertical: 9, borderRadius: 10, alignItems: 'center' },
+  credTabActive: {
+    backgroundColor: '#fff',
+    shadowColor: '#000', shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.07, shadowRadius: 3, elevation: 2,
+  },
+  credTabText: { fontFamily: Fonts.semibold, fontSize: 14, color: '#9CA3AF' },
+  credTabTextActive: { color: BRAND },
+  credField: { marginBottom: 4 },
+  credLabel: { fontFamily: Fonts.semibold, fontSize: 13, color: '#374151', marginBottom: 8 },
+  credInput: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: '#F9FAFB', borderWidth: 1.5, borderColor: '#E5E7EB',
+    borderRadius: 12, paddingHorizontal: 14, minHeight: 50,
+  },
+  credInputText: { flex: 1, paddingVertical: 13, fontSize: 15, fontFamily: Fonts.regular, color: '#111827' },
+  credMsg: {
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    borderRadius: 10, padding: 10, marginTop: 10,
+  },
+  credMsgOk: { backgroundColor: '#F0FDF4' },
+  credMsgErr: { backgroundColor: '#FEF2F2' },
+  credMsgText: { fontFamily: Fonts.regular, fontSize: 13, flex: 1 },
+
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 20 },
+  modalCancel: {
+    flex: 1, paddingVertical: 14, borderRadius: 12,
+    borderWidth: 1.5, borderColor: '#E5E7EB', alignItems: 'center', backgroundColor: '#fff',
+  },
+  modalCancelText: { fontFamily: Fonts.semibold, fontSize: 15, color: '#374151' },
+  modalSave: {
+    flex: 1, paddingVertical: 14, borderRadius: 12,
+    backgroundColor: BRAND, alignItems: 'center',
+    shadowColor: BRAND, shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.3, shadowRadius: 6, elevation: 4,
+  },
+  modalSaveOff: { backgroundColor: '#D1D5DB', shadowOpacity: 0, elevation: 0 },
+  modalSaveText: { fontFamily: Fonts.bold, fontSize: 15, color: '#fff' },
 });
