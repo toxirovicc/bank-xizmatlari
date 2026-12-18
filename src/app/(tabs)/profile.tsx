@@ -1,7 +1,8 @@
 import { useState, useCallback, useRef } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
-  ActivityIndicator, RefreshControl, Modal, TextInput, Alert,
+  ActivityIndicator, RefreshControl, Modal, TextInput,
+  Alert, Pressable,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,7 +13,7 @@ import { Booking } from '@/types/index';
 import { Fonts } from '@/constants/typography';
 
 const BRAND = '#0056D2';
-const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
+const APP_VERSION = Constants.expoConfig?.version ?? '1.1.0';
 
 export default function ProfileScreen() {
   const [email, setEmail] = useState('');
@@ -21,12 +22,10 @@ export default function ProfileScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const insets = useSafeAreaInsets();
 
-  // Smart cache — only reload when data actually changed
   const loadedOnce = useRef(false);
   const lastLoadTime = useRef(0);
-  const STALE_MS = 30_000; // only re-fetch if data is older than 30 seconds
+  const STALE_MS = 30_000;
 
-  // Edit credentials modal
   const [credModal, setCredModal] = useState(false);
   const [credTab, setCredTab] = useState<'email' | 'password'>('email');
   const [newEmail, setNewEmail] = useState('');
@@ -36,9 +35,7 @@ export default function ProfileScreen() {
 
   const load = useCallback(async (force = false) => {
     const now = Date.now();
-    // Skip if already loaded recently and not forced
     if (!force && loadedOnce.current && now - lastLoadTime.current < STALE_MS) return;
-
     if (!loadedOnce.current) setLoading(true);
     const { data: { user } } = await supabase.auth.getUser();
     setEmail(user?.email ?? '');
@@ -56,7 +53,6 @@ export default function ProfileScreen() {
     await load(true);
   }, [load]);
 
-  // Only reload on focus if data is stale or first time
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const avatarLetter = email ? email[0].toUpperCase() : '?';
@@ -68,33 +64,36 @@ export default function ProfileScreen() {
 
   const fmt = (iso: string) => {
     try {
-      return new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: 'short', year: 'numeric' });
+      return new Date(iso).toLocaleDateString('ru-RU', {
+        day: '2-digit', month: 'short', year: 'numeric',
+      });
     } catch { return iso; }
   };
 
-  // ── Delete booking ──
   const deleteBooking = (item: Booking) => {
     Alert.alert(
       "Buyurtmani o'chirish",
-      `"${item.service_title}" buyurtmasini o'chirishni tasdiqlaysizmi?`,
+      `"${item.service_title}" buyurtmasini o'chirmoqchimisiz?`,
       [
         { text: 'Bekor', style: 'cancel' },
         {
           text: "O'chirish", style: 'destructive',
           onPress: async () => {
+            // Optimistic remove — immediately update UI
+            setBookings(prev => prev.filter(b => b.id !== item.id));
+            // Push lastLoadTime forward so useFocusEffect doesn't refetch
+            // and undo the optimistic delete when Alert dismisses
+            lastLoadTime.current = Date.now();
+
             const { error } = await supabase
-              .from('bookings')
-              .delete()
-              .eq('id', item.id);
+              .from('bookings').delete().eq('id', item.id);
+
             if (error) {
-              Alert.alert(
-                'Xato',
-                "O'chirishda xato. Supabase da DELETE policy qo'shilganini tekshiring.\n\n" +
-                "SQL: create policy \"Users can delete own bookings\" on public.bookings for delete using (auth.uid() = user_id);"
-              );
-            } else {
-              // Optimistic UI — remove immediately without full reload
-              setBookings(prev => prev.filter(b => b.id !== item.id));
+              // Revert on failure
+              setBookings(prev => [item, ...prev].sort(
+                (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+              ));
+              Alert.alert('Xato', error.message);
             }
           },
         },
@@ -102,7 +101,6 @@ export default function ProfileScreen() {
     );
   };
 
-  // ── View ticket ──
   const viewTicket = (item: Booking) => {
     router.push({
       pathname: '/ticket',
@@ -116,7 +114,6 @@ export default function ProfileScreen() {
     });
   };
 
-  // ── Open edit page ──
   const openEdit = (item: Booking) => {
     router.push({
       pathname: '/edit-booking',
@@ -129,7 +126,6 @@ export default function ProfileScreen() {
     });
   };
 
-  // ── Save credentials ──
   const saveCred = async () => {
     setCredLoading(true);
     setCredMsg(null);
@@ -155,6 +151,13 @@ export default function ProfileScreen() {
     setCredLoading(false);
   };
 
+  const closeCredModal = () => {
+    setCredModal(false);
+    setCredMsg(null);
+    setNewEmail('');
+    setNewPassword('');
+  };
+
   const renderBooking = ({ item }: { item: Booking }) => (
     <TouchableOpacity
       style={s.card}
@@ -174,7 +177,9 @@ export default function ProfileScreen() {
         <View style={s.metaRow}>
           <View style={s.metaItem}>
             <Ionicons name="location-outline" size={13} color="#9CA3AF" />
-            <Text style={s.metaText} numberOfLines={1}>{item.branch.split(' —')[0]}</Text>
+            <Text style={s.metaText} numberOfLines={1}>
+              {item.branch.split(' —')[0]}
+            </Text>
           </View>
           <View style={s.metaItem}>
             <Ionicons name="time-outline" size={13} color="#9CA3AF" />
@@ -203,6 +208,7 @@ export default function ProfileScreen() {
 
   return (
     <View style={s.safe}>
+
       {/* ── Sticky top bar ── */}
       <View style={[s.topBar, { paddingTop: insets.top + 16 }]}>
         <View style={s.topBarDecor1} />
@@ -211,7 +217,7 @@ export default function ProfileScreen() {
         <View style={s.topBarActions}>
           <TouchableOpacity
             style={s.topBarBtn}
-            onPress={() => { setCredModal(true); setCredMsg(null); setNewEmail(''); setNewPassword(''); }}
+            onPress={() => setCredModal(true)}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Ionicons name="settings-outline" size={18} color="rgba(255,255,255,0.9)" />
@@ -274,8 +280,12 @@ export default function ProfileScreen() {
           contentContainerStyle={{ paddingBottom: insets.bottom + 24, paddingTop: 4 }}
           showsVerticalScrollIndicator={false}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={refresh}
-              tintColor={BRAND} colors={[BRAND]} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={refresh}
+              tintColor={BRAND}
+              colors={[BRAND]}
+            />
           }
           ListEmptyComponent={
             <View style={s.empty}>
@@ -287,52 +297,51 @@ export default function ProfileScreen() {
             </View>
           }
           ListFooterComponent={
-            <Text style={s.versionText}>
-              Bank Xizmatlari v{APP_VERSION}
-            </Text>
+            <Text style={s.versionText}>Bank Xizmatlari v{APP_VERSION}</Text>
           }
         />
       )}
 
-      {/* ── Edit Credentials Modal ── */}
+      {/* ── Credentials Modal ── */}
       <Modal
         visible={credModal}
         transparent
         animationType="slide"
-        onRequestClose={() => setCredModal(false)}
+        onRequestClose={closeCredModal}
+        statusBarTranslucent
       >
-        <TouchableOpacity
-          style={s.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setCredModal(false)}
-        >
-          <TouchableOpacity activeOpacity={1} onPress={() => {}}>
-            <View style={s.modalSheet}>
-              <View style={s.modalHandle} />
-            <Text style={s.modalTitle}>Hisob sozlamalari</Text>
+        {/* Pressable overlay — tapping outside the sheet closes it */}
+        <Pressable style={s.overlay} onPress={closeCredModal}>
+          {/* Inner Pressable stops tap from bubbling through the sheet */}
+          <Pressable style={s.sheet} onPress={() => {}}>
 
-            <View style={s.credTabs}>
+            <View style={s.sheetHandle} />
+            <Text style={s.sheetTitle}>Hisob sozlamalari</Text>
+
+            {/* Tab toggle */}
+            <View style={s.tabs}>
               {(['email', 'password'] as const).map(t => (
                 <TouchableOpacity
                   key={t}
-                  style={[s.credTab, credTab === t && s.credTabActive]}
+                  style={[s.tab, credTab === t && s.tabActive]}
                   onPress={() => { setCredTab(t); setCredMsg(null); }}
                   activeOpacity={0.8}
                 >
-                  <Text style={[s.credTabText, credTab === t && s.credTabTextActive]}>
+                  <Text style={[s.tabText, credTab === t && s.tabTextActive]}>
                     {t === 'email' ? 'Email' : 'Parol'}
                   </Text>
                 </TouchableOpacity>
               ))}
             </View>
 
-            {credTab === 'email' ? (
-              <View style={s.credField}>
-                <Text style={s.credLabel}>Yangi email</Text>
-                <View style={s.credInput}>
-                  <Ionicons name="mail-outline" size={17} color="#9CA3AF" style={{ marginRight: 8 }} />
+            {/* Email field */}
+            {credTab === 'email' && (
+              <View style={s.fieldGroup}>
+                <Text style={s.fieldLabel}>Yangi email</Text>
+                <View style={s.fieldRow}>
+                  <Ionicons name="mail-outline" size={17} color="#9CA3AF" style={s.fieldIcon} />
                   <TextInput
-                    style={s.credInputText}
+                    style={s.fieldInput}
                     placeholder="yangi@email.com"
                     placeholderTextColor="#B0B7C3"
                     value={newEmail}
@@ -343,13 +352,16 @@ export default function ProfileScreen() {
                   />
                 </View>
               </View>
-            ) : (
-              <View style={s.credField}>
-                <Text style={s.credLabel}>Yangi parol</Text>
-                <View style={s.credInput}>
-                  <Ionicons name="lock-closed-outline" size={17} color="#9CA3AF" style={{ marginRight: 8 }} />
+            )}
+
+            {/* Password field */}
+            {credTab === 'password' && (
+              <View style={s.fieldGroup}>
+                <Text style={s.fieldLabel}>Yangi parol</Text>
+                <View style={s.fieldRow}>
+                  <Ionicons name="lock-closed-outline" size={17} color="#9CA3AF" style={s.fieldIcon} />
                   <TextInput
-                    style={s.credInputText}
+                    style={s.fieldInput}
                     placeholder="Kamida 6 ta belgi"
                     placeholderTextColor="#B0B7C3"
                     value={newPassword}
@@ -360,38 +372,45 @@ export default function ProfileScreen() {
               </View>
             )}
 
+            {/* Result message */}
             {credMsg && (
-              <View style={[s.credMsg, credMsg.ok ? s.credMsgOk : s.credMsgErr]}>
+              <View style={[s.msgBox, credMsg.ok ? s.msgBoxOk : s.msgBoxErr]}>
                 <Ionicons
                   name={credMsg.ok ? 'checkmark-circle-outline' : 'alert-circle-outline'}
                   size={15}
                   color={credMsg.ok ? '#16A34A' : '#DC2626'}
                 />
-                <Text style={[s.credMsgText, { color: credMsg.ok ? '#16A34A' : '#DC2626' }]}>
+                <Text style={[s.msgText, { color: credMsg.ok ? '#16A34A' : '#DC2626' }]}>
                   {credMsg.text}
                 </Text>
               </View>
             )}
 
-            <View style={s.modalActions}>
-              <TouchableOpacity style={s.modalCancel} onPress={() => setCredModal(false)} activeOpacity={0.8}>
-                <Text style={s.modalCancelText}>Yopish</Text>
+            {/* Buttons */}
+            <View style={s.btnRow}>
+              <TouchableOpacity
+                style={s.cancelBtn}
+                onPress={closeCredModal}
+                activeOpacity={0.8}
+              >
+                <Text style={s.cancelBtnText}>Yopish</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[s.modalSave, credLoading && s.modalSaveOff]}
+                style={[s.saveBtn, credLoading && s.saveBtnOff]}
                 onPress={saveCred}
                 disabled={credLoading}
                 activeOpacity={0.85}
               >
                 {credLoading
                   ? <ActivityIndicator color="#fff" size="small" />
-                  : <Text style={s.modalSaveText}>Saqlash</Text>}
+                  : <Text style={s.saveBtnText}>Saqlash</Text>}
               </TouchableOpacity>
             </View>
-            </View>
-          </TouchableOpacity>
-        </TouchableOpacity>
+
+          </Pressable>
+        </Pressable>
       </Modal>
+
     </View>
   );
 }
@@ -437,7 +456,8 @@ const s = StyleSheet.create({
   },
   avatar: {
     width: 60, height: 60, borderRadius: 30,
-    backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center', justifyContent: 'center',
   },
   avatarLetter: { fontFamily: Fonts.extrabold, fontSize: 26, color: '#fff' },
   profileInfo: { flex: 1 },
@@ -493,7 +513,8 @@ const s = StyleSheet.create({
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   metaText: { fontFamily: Fonts.regular, fontSize: 12, color: '#6B7280' },
   cardActions: {
-    paddingVertical: 12, paddingRight: 12, alignItems: 'center', justifyContent: 'center',
+    paddingVertical: 12, paddingRight: 12,
+    alignItems: 'center', justifyContent: 'center',
   },
   cardActionBtn: {
     width: 32, height: 32, borderRadius: 10,
@@ -505,61 +526,75 @@ const s = StyleSheet.create({
     textAlign: 'center', marginVertical: 20,
   },
 
-  // Credentials modal
-  modalOverlay: {
-    flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end',
+  // ── Modal ──
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
   },
-  modalSheet: {
-    backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    paddingHorizontal: 20, paddingTop: 12, paddingBottom: 36,
-    width: '100%',
+  sheet: {
+    backgroundColor: '#fff',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 24,
+    paddingTop: 14,
+    paddingBottom: 40,
   },
-  modalHandle: {
+  sheetHandle: {
     width: 40, height: 4, borderRadius: 2, backgroundColor: '#E5E7EB',
-    alignSelf: 'center', marginBottom: 16,
+    alignSelf: 'center', marginBottom: 20,
   },
-  modalTitle: { fontFamily: Fonts.bold, fontSize: 18, color: '#111827', marginBottom: 16 },
+  sheetTitle: {
+    fontFamily: Fonts.bold, fontSize: 18, color: '#111827', marginBottom: 20,
+  },
 
-  credTabs: {
+  tabs: {
     flexDirection: 'row', backgroundColor: '#F3F4F6',
     borderRadius: 12, padding: 3, marginBottom: 20,
   },
-  credTab: { flex: 1, paddingVertical: 9, borderRadius: 10, alignItems: 'center' },
-  credTabActive: {
+  tab: { flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: 'center' },
+  tabActive: {
     backgroundColor: '#fff',
     shadowColor: '#000', shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.07, shadowRadius: 3, elevation: 2,
   },
-  credTabText: { fontFamily: Fonts.semibold, fontSize: 14, color: '#9CA3AF' },
-  credTabTextActive: { color: BRAND },
-  credField: { marginBottom: 4 },
-  credLabel: { fontFamily: Fonts.semibold, fontSize: 13, color: '#374151', marginBottom: 8 },
-  credInput: {
+  tabText: { fontFamily: Fonts.semibold, fontSize: 14, color: '#9CA3AF' },
+  tabTextActive: { color: BRAND },
+
+  fieldGroup: { marginBottom: 16 },
+  fieldLabel: { fontFamily: Fonts.semibold, fontSize: 13, color: '#374151', marginBottom: 8 },
+  fieldRow: {
     flexDirection: 'row', alignItems: 'center',
     backgroundColor: '#F9FAFB', borderWidth: 1.5, borderColor: '#E5E7EB',
-    borderRadius: 12, paddingHorizontal: 14, minHeight: 50,
+    borderRadius: 14, paddingHorizontal: 14, minHeight: 52,
   },
-  credInputText: { flex: 1, paddingVertical: 13, fontSize: 15, fontFamily: Fonts.regular, color: '#111827' },
-  credMsg: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    borderRadius: 10, padding: 10, marginTop: 10,
+  fieldIcon: { marginRight: 10 },
+  fieldInput: {
+    flex: 1, paddingVertical: 14,
+    fontSize: 15, fontFamily: Fonts.regular, color: '#111827',
   },
-  credMsgOk: { backgroundColor: '#F0FDF4' },
-  credMsgErr: { backgroundColor: '#FEF2F2' },
-  credMsgText: { fontFamily: Fonts.regular, fontSize: 13, flex: 1 },
 
-  modalActions: { flexDirection: 'row', gap: 10, marginTop: 20 },
-  modalCancel: {
-    flex: 1, paddingVertical: 14, borderRadius: 12,
-    borderWidth: 1.5, borderColor: '#E5E7EB', alignItems: 'center', backgroundColor: '#fff',
+  msgBox: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    borderRadius: 12, padding: 12, marginBottom: 8,
   },
-  modalCancelText: { fontFamily: Fonts.semibold, fontSize: 15, color: '#374151' },
-  modalSave: {
-    flex: 1, paddingVertical: 14, borderRadius: 12,
+  msgBoxOk: { backgroundColor: '#F0FDF4' },
+  msgBoxErr: { backgroundColor: '#FEF2F2' },
+  msgText: { fontFamily: Fonts.regular, fontSize: 13, flex: 1, lineHeight: 18 },
+
+  btnRow: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  cancelBtn: {
+    flex: 1, paddingVertical: 15, borderRadius: 14,
+    borderWidth: 1.5, borderColor: '#E5E7EB',
+    alignItems: 'center', backgroundColor: '#fff',
+  },
+  cancelBtnText: { fontFamily: Fonts.semibold, fontSize: 15, color: '#374151' },
+  saveBtn: {
+    flex: 1, paddingVertical: 15, borderRadius: 14,
     backgroundColor: BRAND, alignItems: 'center',
-    shadowColor: BRAND, shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3, shadowRadius: 6, elevation: 4,
+    shadowColor: BRAND, shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3, shadowRadius: 8, elevation: 5,
   },
-  modalSaveOff: { backgroundColor: '#D1D5DB', shadowOpacity: 0, elevation: 0 },
-  modalSaveText: { fontFamily: Fonts.bold, fontSize: 15, color: '#fff' },
+  saveBtnOff: { backgroundColor: '#D1D5DB', shadowOpacity: 0, elevation: 0 },
+  saveBtnText: { fontFamily: Fonts.bold, fontSize: 15, color: '#fff' },
 });
